@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Naira Ledger Pro</title>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-auth-compat.js"></script>
+    <style>
+        :root { --primary: #065f46; --sec: #1e3a8a; --light: #f3f4f6; --danger: #ef4444; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+        body { background: var(--light); padding: 10px; }
+        .container { max-width: 600px; margin: 0 auto; }
+        .screen { display: none; background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-top: 20px; }
+        .active { display: block; }
+        h2 { color: var(--primary); text-align: center; margin-bottom: 20px; }
+        input, select { width: 100%; padding: 12px; margin: 10px 0; border: 1px solid #ccc; border-radius: 8px; }
+        button { width: 100%; padding: 14px; background: var(--primary); color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; margin-top: 10px; }
+        .nav { display: flex; justify-content: space-between; align-items: center; background: var(--primary); color: white; padding: 15px; border-radius: 8px; }
+        .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 15px 0; }
+        .stat-card { background: white; padding: 15px; border-radius: 8px; text-align: center; border-bottom: 3px solid var(--primary); }
+        .history-table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 0.85rem; }
+        .history-table th, .history-table td { border-bottom: 1px solid #eee; padding: 10px; text-align: left; }
+        .badge { padding: 3px 8px; border-radius: 10px; font-size: 0.7rem; font-weight: bold; }
+        .dep { background: #dcfce7; color: #166534; }
+        .wit { background: #fee2e2; color: #991b1b; }
+        .admin-box { background: #eff6ff; border: 1px solid var(--sec); padding: 15px; border-radius: 8px; margin-bottom: 15px; display: none;}
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="auth-screen" class="screen active">
+        <h2 id="auth-title">Agent Login</h2>
+        <input type="email" id="email" placeholder="Email">
+        <input type="password" id="password" placeholder="Password">
+        <button onclick="handleAuth()">Sign In / Register</button>
+        <p style="text-align:center; font-size: 0.8rem; margin-top: 10px; color: #666;">If account doesn't exist, it will be created.</p>
+    </div>
+
+    <div id="dash-screen" class="screen">
+        <div class="nav">
+            <span id="user-name">Agent</span>
+            <button onclick="logout()" style="width:auto; padding: 5px 10px; background:#cc0000; margin:0;">Logout</button>
+        </div>
+
+        <div id="admin-view" class="admin-box">
+            <h4 style="color:var(--sec)">Agency Overview (SuperAdmin)</h4>
+            <div id="admin-list"></div>
+        </div>
+
+        <div class="stats">
+            <div class="stat-card"><h3>Deposits</h3><p id="total-dep">₦0</p></div>
+            <div class="stat-card"><h3>Withdraws</h3><p id="total-wit">₦0</p></div>
+        </div>
+
+        <div style="background: #fff; padding: 15px; border-radius: 8px; border: 1px solid #ddd;">
+            <input type="text" id="cust-name" placeholder="Customer Name">
+            <select id="tx-type">
+                <option value="deposit">Deposit (Cash In)</option>
+                <option value="withdrawal">Withdrawal (Cash Out)</option>
+            </select>
+            <input type="number" id="tx-amt" placeholder="Amount (₦)">
+            <button onclick="addTransaction()">Log Transaction</button>
+        </div>
+
+        <table class="history-table">
+            <thead><tr><th>Date</th><th>Type</th><th>Amt</th></tr></thead>
+            <tbody id="tx-list"></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+// --- CONFIGURATION ---
+// Import the functions you need from the SDKs you need
+import { initializeApp } from "firebase/app";
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
+const firebaseConfig = {
+  apiKey: "AIzaSyDVLbLa7XikBRD_BTmzmKRwG0l_mWa_IDg",
+  authDomain: "mypos-549fe.firebaseapp.com",
+  projectId: "mypos-549fe",
+  storageBucket: "mypos-549fe.firebasestorage.app",
+  messagingSenderId: "569848043712",
+  appId: "1:569848043712:web:d02ec58ca6996891383525"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+
+// --- LOGIC ---
+const formatN = (v) => "₦" + parseFloat(v).toLocaleString('en-NG');
+
+function handleAuth() {
+    const e = document.getElementById('email').value;
+    const p = document.getElementById('password').value;
+    auth.signInWithEmailAndPassword(e, p).catch(() => auth.createUserWithEmailAndPassword(e, p));
+}
+
+function logout() { auth.signOut(); location.reload(); }
+
+auth.onAuthStateChanged(user => {
+    if (user) {
+        document.getElementById('user-name').innerText = user.email.split('@')[0];
+        document.getElementById('auth-screen').classList.remove('active');
+        document.getElementById('dash-screen').classList.add('active');
+        
+        // Show admin panel if email is yours
+        if(user.email === "youradminemail@gmail.com") {
+            document.getElementById('admin-view').style.display = "block";
+            listenAllAgents();
+        }
+        
+        listenToMyData(user.uid);
+    }
+});
+
+function addTransaction() {
+    const user = auth.currentUser;
+    const amt = document.getElementById('tx-amt').value;
+    const cust = document.getElementById('cust-name').value;
+    const type = document.getElementById('tx-type').value;
+
+    if(!amt || !cust) return alert("Fill all fields");
+
+    const txData = {
+        amt: parseFloat(amt),
+        cust: cust,
+        type: type,
+        date: new Date().toLocaleString('en-NG'),
+        timestamp: Date.now()
+    };
+
+    db.ref('transactions/' + user.uid).push(txData);
+    db.ref('agents/' + user.uid).update({
+        email: user.email,
+        lastUpdate: Date.now()
+    });
+    
+    document.getElementById('tx-amt').value = "";
+    document.getElementById('cust-name').value = "";
+}
+
+function listenToMyData(uid) {
+    db.ref('transactions/' + uid).on('value', snapshot => {
+        const data = snapshot.val();
+        const list = document.getElementById('tx-list');
+        list.innerHTML = "";
+        let dTotal = 0, wTotal = 0;
+
+        if(data) {
+            Object.values(data).reverse().forEach(tx => {
+                if(tx.type === 'deposit') dTotal += tx.amt; else wTotal += tx.amt;
+                list.innerHTML += `<tr>
+                    <td>${tx.date.split(',')[0]}</td>
+                    <td><span class="badge ${tx.type === 'deposit' ? 'dep' : 'wit'}">${tx.type}</span></td>
+                    <td>${formatN(tx.amt)}</td>
+                </tr>`;
+            });
+        }
+        document.getElementById('total-dep').innerText = formatN(dTotal);
+        document.getElementById('total-wit').innerText = formatN(wTotal);
+    });
+}
+
+function listenAllAgents() {
+    db.ref('transactions').on('value', snapshot => {
+        const allData = snapshot.val();
+        const container = document.getElementById('admin-list');
+        container.innerHTML = "";
+        
+        for(let uid in allData) {
+            let dep = 0, wit = 0;
+            Object.values(allData[uid]).forEach(t => {
+                if(t.type === 'deposit') dep += t.amt; else wit += t.amt;
+            });
+            container.innerHTML += `<p style="font-size:0.8rem; border-bottom:1px solid #ccc; padding:5px;">
+                <strong>Agent:</strong> ${uid.substring(0,5)}... | Bal: <b>${formatN(dep - wit)}</b>
+            </p>`;
+        }
+    });
+}
+</script>
+</body>
+</html>
+
